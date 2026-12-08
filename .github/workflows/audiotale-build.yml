@@ -34,7 +34,7 @@ jobs:
         shell: bash
         run: |
           cd core/build
-          for d in flatbuffers pffft mysofa zlib; do python get_dependencies.py --platform windows -a x64 -t vs2022 --dependency $d; done
+          for d in zlib flatbuffers pffft mysofa; do python get_dependencies.py --platform windows -a x64 -t vs2022 --dependency $d; done
       - name: Intel IPP (static)
         shell: bash
         run: python .github/scripts/stage_ipp.py core/deps/ipp windows-x64
@@ -66,7 +66,7 @@ jobs:
         run: |
           source /opt/rh/gcc-toolset-12/enable
           cd core/build
-          for d in flatbuffers pffft mysofa zlib; do python3.11 get_dependencies.py --platform linux -a x64 --dependency $d; done
+          for d in zlib flatbuffers pffft mysofa; do python3.11 get_dependencies.py --platform linux -a x64 --dependency $d; done
       - name: Intel IPP (static)
         run: python3.11 .github/scripts/stage_ipp.py core/deps/ipp linux-x64
       - name: Configure and build
@@ -91,7 +91,7 @@ jobs:
       - name: Dependencies
         run: |
           cd core/build
-          for d in flatbuffers pffft mysofa zlib; do python3 get_dependencies.py --platform osx --dependency $d; done
+          for d in zlib flatbuffers pffft mysofa; do python3 get_dependencies.py --platform osx --dependency $d; done
       - name: Intel IPP (static, x86_64 slice)
         run: python3 .github/scripts/stage_ipp.py core/deps/ipp osx || echo "no IPP for macOS — the x86_64 slice uses Steam Audio's built-in implementations"
       - name: Configure and build both slices
