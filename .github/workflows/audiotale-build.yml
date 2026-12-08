@@ -113,7 +113,7 @@ jobs:
           cmake --build build --target phonon --parallel
           f=$(find build -name libphonon.dylib | head -1)
           lipo -info "$f"
-          lipo -verify_arch "$f" x86_64 arm64
+          lipo "$f" -verify_arch x86_64 arm64
           mkdir -p out && cp "$f" out/
       - uses: actions/upload-artifact@v4
         with: { name: phonon-osx, path: out/ }
