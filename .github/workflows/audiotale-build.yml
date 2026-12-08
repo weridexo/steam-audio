@@ -17,9 +17,6 @@ on:
 env:
   # cmake 4 refuses the dependencies' old cmake_minimum_required without this...
   CMAKE_POLICY_VERSION_MINIMUM: "3.5"
-  # ...which also puts them under the old rule that ignores CMAKE_MSVC_RUNTIME_LIBRARY: get_dependencies asks for the
-  # static C runtime, as phonon.dll links (Valve's DLL imports no VC runtime), and this keeps it asked.
-  CMAKE_POLICY_DEFAULT_CMP0091: NEW
   COMMON_OPTIONS: >-
     -DCMAKE_BUILD_TYPE=Release
     -DSTEAMAUDIO_BUILD_TESTS=OFF -DSTEAMAUDIO_BUILD_BENCHMARKS=OFF -DSTEAMAUDIO_BUILD_SAMPLES=OFF
@@ -37,6 +34,7 @@ jobs:
       - name: Dependencies
         shell: bash
         run: |
+          export CMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/.github/scripts/static-crt.cmake"
           cd core/build
           for d in zlib flatbuffers pffft mysofa; do python get_dependencies.py --platform windows -a x64 -t vs2022 --dependency $d; done
       - name: Intel IPP (static)
