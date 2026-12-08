@@ -163,11 +163,17 @@ namespace float4
     // Round to nearest integer.
     inline float4_t round(float4_t a)
     {
+#if defined(__aarch64__)
+        // Round to nearest, ties to even, as the SSE path's _mm_cvtps_epi32 does. The ARMv7 fallback below adds
+        // +-0.5 and never truncates (steam-audio#581: every bilinear HRTF bin wraps to +-pi, zero ITD on Apple silicon).
+        return vrndnq_f32(a);
+#else
         int32x4_t a_sign = vdupq_n_s32(1 << 31);
         int32x4_t a_05 = vreinterpretq_s32_f32(vdupq_n_f32(0.5f));
         int32x4_t a_addition = vorrq_s32(a_05, vandq_s32(a_sign, vreinterpretq_s32_f32(a)));
 
         return vreinterpretq_f32_s32(vreinterpretq_s32_f32(vaddq_f32(a, vreinterpretq_f32_s32(a_addition))));
+#endif
     }
 
     // Aligned load.
