@@ -34,9 +34,21 @@ jobs:
       - name: Dependencies
         shell: bash
         run: |
-          export CMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/.github/scripts/static-crt.cmake"
+          # The dependencies state old minimum versions (libmysofa: 3.5), under which CMake ignores
+          # CMAKE_MSVC_RUNTIME_LIBRARY; get_dependencies asks for the static C runtime, as phonon.dll links it (Valve's
+          # DLL imports no VC runtime). Raising the policy floor to 3.15 puts CMP0091 under its new rule.
+          export CMAKE_POLICY_VERSION_MINIMUM=3.15
+          cmake --version | head -1
           cd core/build
           for d in zlib flatbuffers pffft mysofa; do python get_dependencies.py --platform windows -a x64 -t vs2022 --dependency $d; done
+      - name: Which C runtime the dependencies link
+        shell: pwsh
+        run: |
+          $dumpbin = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\2022" -Recurse -Filter dumpbin.exe | Where-Object FullName -match 'Hostx64\\x64' | Select-Object -First 1
+          foreach ($lib in Get-ChildItem core/deps -Recurse -Filter *.lib) {
+            $crt = & $dumpbin.FullName /directives $lib.FullName | Select-String -Pattern 'DEFAULTLIB:"?(MSVCRT|LIBCMT)' | Select-Object -First 1
+            Write-Output "$($lib.Name): $crt"
+          }
       - name: Intel IPP (static)
         shell: bash
         run: python .github/scripts/stage_ipp.py core/deps/ipp windows-x64
