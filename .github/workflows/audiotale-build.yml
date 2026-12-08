@@ -1,0 +1,109 @@
+# Builds libphonon for AudioTale from this branch (Valve's v4.8.1 + the fixes on top of it) for every platform the game
+# ships: Windows x64, Linux x64, macOS universal (x86_64 + arm64). The artifacts replace Valve's binaries in
+# audiotale-native-deps until Valve releases the fixes.
+#
+# - Intel IPP (FFT, vector math) is linked statically where Intel ships it, as in Valve's own builds; Steam Audio falls
+#   back to its built-in implementations without it (macOS arm64, as Valve's slice).
+# - Embree, Radeon Rays and TrueAudio Next are off: the game runs Steam Audio's built-in ray tracer and no GPU path.
+# - Linux builds in AlmaLinux 8 (glibc 2.28), the oldest system .NET 10 supports, so the library loads wherever the
+#   client does.
+name: AudioTale build
+
+on:
+  push:
+    branches: [audiotale-4.8.1]
+  workflow_dispatch:
+
+env:
+  CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+  COMMON_OPTIONS: >-
+    -DCMAKE_BUILD_TYPE=Release
+    -DSTEAMAUDIO_BUILD_TESTS=OFF -DSTEAMAUDIO_BUILD_BENCHMARKS=OFF -DSTEAMAUDIO_BUILD_SAMPLES=OFF
+    -DSTEAMAUDIO_BUILD_ITESTS=OFF -DSTEAMAUDIO_BUILD_DOCS=OFF
+    -DSTEAMAUDIO_ENABLE_EMBREE=OFF -DSTEAMAUDIO_ENABLE_RADEONRAYS=OFF -DSTEAMAUDIO_ENABLE_TRUEAUDIONEXT=OFF
+    -DSTEAMAUDIO_ENABLE_MKL=OFF
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - name: Dependencies
+        shell: bash
+        run: |
+          cd core/build
+          for d in flatbuffers pffft mysofa zlib; do python get_dependencies.py --platform windows-x64 --dependency $d; done
+      - name: Intel IPP (static)
+        shell: bash
+        run: python .github/scripts/stage_ipp.py core/deps/ipp windows-x64
+      - name: Configure and build
+        shell: bash
+        run: |
+          cmake -S core -B build -G "Visual Studio 17 2022" -A x64 $COMMON_OPTIONS -DSTEAMAUDIO_ENABLE_IPP=ON
+          cmake --build build --config Release --target phonon --parallel
+      - name: Check
+        shell: bash
+        run: |
+          f=$(find build -name phonon.dll | head -1); echo "$f"; ls -la "$f"
+          grep -c "Found IPP" build/CMakeCache.txt || grep -n "IPP" build/CMakeCache.txt | head
+          python -c "import ctypes,sys; l=ctypes.CDLL(sys.argv[1]); print('iplContextCreate' , bool(l.iplContextCreate))" "$f"
+          mkdir -p out && cp "$f" out/
+      - uses: actions/upload-artifact@v4
+        with: { name: phonon-windows-x64, path: out/ }
+
+  linux:
+    runs-on: ubuntu-24.04
+    container: almalinux:8
+    steps:
+      - name: Toolchain
+        run: |
+          dnf -y install gcc-toolset-12 git python3.11 python3.11-pip make which findutils
+          python3.11 -m pip install cmake
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: |
+          source /opt/rh/gcc-toolset-12/enable
+          cd core/build
+          for d in flatbuffers pffft mysofa zlib; do python3.11 get_dependencies.py --platform linux-x64 --dependency $d; done
+      - name: Intel IPP (static)
+        run: python3.11 .github/scripts/stage_ipp.py core/deps/ipp linux-x64
+      - name: Configure and build
+        run: |
+          source /opt/rh/gcc-toolset-12/enable
+          cmake -S core -B build -G "Unix Makefiles" $COMMON_OPTIONS -DSTEAMAUDIO_ENABLE_IPP=ON
+          cmake --build build --target phonon --parallel
+      - name: Check
+        run: |
+          f=$(find build -name libphonon.so | head -1); echo "$f"; ls -la "$f"
+          grep -n "IPP_core_LIBRARY" build/CMakeCache.txt
+          objdump -T "$f" | grep -oE 'GLIBC(XX)?_[0-9.]+' | sort -uV | tail -3
+          python3.11 -c "import ctypes,sys; l=ctypes.CDLL(sys.argv[1]); print('iplContextCreate', bool(l.iplContextCreate))" "$f"
+          mkdir -p out && cp "$f" out/
+      - uses: actions/upload-artifact@v4
+        with: { name: phonon-linux-x64, path: out/ }
+
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: |
+          cd core/build
+          for d in flatbuffers pffft mysofa zlib; do python3 get_dependencies.py --platform osx --dependency $d; done
+      - name: Intel IPP (static, x86_64 slice)
+        run: python3 .github/scripts/stage_ipp.py core/deps/ipp osx || echo "no IPP for macOS — the x86_64 slice uses Steam Audio's built-in implementations"
+      - name: Configure and build both slices
+        run: |
+          ipp=OFF; [ -f core/deps/ipp/include/ipp.h ] && ipp=ON
+          cmake -S core -B build-x86_64 -G "Unix Makefiles" $COMMON_OPTIONS -DCMAKE_OSX_ARCHITECTURES=x86_64 -DSTEAMAUDIO_ENABLE_IPP=$ipp
+          cmake --build build-x86_64 --target phonon --parallel
+          cmake -S core -B build-arm64 -G "Unix Makefiles" $COMMON_OPTIONS -DCMAKE_OSX_ARCHITECTURES=arm64 -DSTEAMAUDIO_ENABLE_IPP=OFF
+          cmake --build build-arm64 --target phonon --parallel
+          mkdir -p out
+          lipo -create $(find build-x86_64 -name libphonon.dylib | head -1) $(find build-arm64 -name libphonon.dylib | head -1) -output out/libphonon.dylib
+          lipo -info out/libphonon.dylib
+          echo "IPP in the x86_64 slice: $ipp"
+      - uses: actions/upload-artifact@v4
+        with: { name: phonon-osx, path: out/ }
