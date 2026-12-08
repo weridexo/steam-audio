@@ -2,8 +2,8 @@
 # ships: Windows x64, Linux x64, macOS universal (x86_64 + arm64). The artifacts replace Valve's binaries in
 # audiotale-native-deps until Valve releases the fixes.
 #
-# - Intel IPP (FFT, vector math) is linked statically where Intel ships it, as in Valve's own builds; Steam Audio falls
-#   back to its built-in implementations without it (macOS arm64, as Valve's slice).
+# - Intel IPP (FFT, vector math) is linked statically where Intel ships it (Windows, Linux), as in Valve's own builds;
+#   Intel ships none for macOS, so both macOS slices use Steam Audio's built-in implementations (as Valve's arm64 one).
 # - Embree, Radeon Rays and TrueAudio Next are off: the game runs Steam Audio's built-in ray tracer and no GPU path.
 # - Linux builds in AlmaLinux 8 (glibc 2.28), the oldest system .NET 10 supports, so the library loads wherever the
 #   client does.
@@ -15,7 +15,11 @@ on:
   workflow_dispatch:
 
 env:
+  # cmake 4 refuses the dependencies' old cmake_minimum_required without this...
   CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+  # ...which also puts them under the old rule that ignores CMAKE_MSVC_RUNTIME_LIBRARY: get_dependencies asks for the
+  # static C runtime, as phonon.dll links (Valve's DLL imports no VC runtime), and this keeps it asked.
+  CMAKE_POLICY_DEFAULT_CMP0091: NEW
   COMMON_OPTIONS: >-
     -DCMAKE_BUILD_TYPE=Release
     -DSTEAMAUDIO_BUILD_TESTS=OFF -DSTEAMAUDIO_BUILD_BENCHMARKS=OFF -DSTEAMAUDIO_BUILD_SAMPLES=OFF
