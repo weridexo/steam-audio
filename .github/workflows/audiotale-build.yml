@@ -3,7 +3,7 @@
 # audiotale-native-deps until Valve releases the fixes.
 #
 # - Intel IPP (FFT, vector math) is linked statically where Intel ships it (Windows, Linux), as in Valve's own builds;
-#   Intel ships none for macOS, so both macOS slices use Steam Audio's built-in implementations (as Valve's arm64 one).
+#   Intel ships none for macOS, so the universal macOS library uses Steam Audio's built-in implementations.
 # - Embree, Radeon Rays and TrueAudio Next are off: the game runs Steam Audio's built-in ray tracer and no GPU path.
 # - Linux builds in AlmaLinux 8 (glibc 2.28), the oldest system .NET 10 supports, so the library loads wherever the
 #   client does — with its own GCC 8: 4.8.1's unique_ptr with a deleter does not compile against GCC 12's libstdc++.
@@ -105,18 +105,15 @@ jobs:
         run: |
           cd core/build
           for d in zlib flatbuffers pffft mysofa; do python3 get_dependencies.py --platform osx --dependency $d; done
-      - name: Intel IPP (static, x86_64 slice)
-        run: python3 .github/scripts/stage_ipp.py core/deps/ipp osx || echo "no IPP for macOS — the x86_64 slice uses Steam Audio's built-in implementations"
-      - name: Configure and build both slices
+      - name: Configure and build (universal)
         run: |
-          ipp=OFF; [ -f core/deps/ipp/include/ipp.h ] && ipp=ON
-          cmake -S core -B build-x86_64 -G "Unix Makefiles" $COMMON_OPTIONS -DCMAKE_OSX_ARCHITECTURES=x86_64 -DSTEAMAUDIO_ENABLE_IPP=$ipp
-          cmake --build build-x86_64 --target phonon --parallel
-          cmake -S core -B build-arm64 -G "Unix Makefiles" $COMMON_OPTIONS -DCMAKE_OSX_ARCHITECTURES=arm64 -DSTEAMAUDIO_ENABLE_IPP=OFF
-          cmake --build build-arm64 --target phonon --parallel
-          mkdir -p out
-          lipo -create $(find build-x86_64 -name libphonon.dylib | head -1) $(find build-arm64 -name libphonon.dylib | head -1) -output out/libphonon.dylib
-          lipo -info out/libphonon.dylib
-          echo "IPP in the x86_64 slice: $ipp"
+          # Steam Audio builds macOS universal itself (CMAKE_OSX_ARCHITECTURES "x86_64;arm64" in core/CMakeLists.txt).
+          # Intel ships no IPP for macOS, so both slices use Steam Audio's built-in implementations.
+          cmake -S core -B build -G "Unix Makefiles" $COMMON_OPTIONS -DSTEAMAUDIO_ENABLE_IPP=OFF
+          cmake --build build --target phonon --parallel
+          f=$(find build -name libphonon.dylib | head -1)
+          lipo -info "$f"
+          lipo -verify_arch "$f" x86_64 arm64
+          mkdir -p out && cp "$f" out/
       - uses: actions/upload-artifact@v4
         with: { name: phonon-osx, path: out/ }
