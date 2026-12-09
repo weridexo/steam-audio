@@ -51,15 +51,18 @@ Reconstructor::Reconstructor(float maxDuration,
     , mBandIRs(Bands::kNumBands, static_cast<int>(ceilf(maxDuration * samplingRate)))
     , mFilters(Bands::kNumBands)
 {
+    // One generator for all the bands, drawn from directly (std::bind would copy it, state and all), so each band takes its
+    // own stretch of the sequence: noise independent between bands. A generator per band, at the default seed, gave every
+    // band the same noise, and coherent noise summed after the band filters cancels where two bands overlap — a notch at
+    // each crossover, 800 Hz and 8 kHz (Steam Audio issue #608).
+    std::default_random_engine randomGenerator;
+    std::uniform_real_distribution<float> uniformDistribution(-1.0f, 1.0f);
+
     for (auto i = 0; i < Bands::kNumBands; ++i)
     {
-        std::default_random_engine randomGenerator;
-        std::uniform_real_distribution<float> uniformDistribution(-1.0f, 1.0f);
-        auto uniformRandom = std::bind(uniformDistribution, randomGenerator);
-
         for (auto j = 0u; j < mWhiteNoise.size(1); ++j)
         {
-            mWhiteNoise[i][j] = uniformRandom();
+            mWhiteNoise[i][j] = uniformDistribution(randomGenerator);
         }
     }
 

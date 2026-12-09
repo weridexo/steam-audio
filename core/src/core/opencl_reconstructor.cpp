@@ -51,16 +51,15 @@ OpenCLReconstructor::OpenCLReconstructor(shared_ptr<RadeonRaysDevice> radeonRays
     if (status != CL_SUCCESS)
         throw Exception(Status::Initialization);
 
+    // One generator for all the bands, drawn from directly — independent noise per band, as in Reconstructor (#608).
+    std::default_random_engine randomGenerator;
+    std::uniform_real_distribution<float> uniformDistribution(-1.0f, 1.0f);
+
     for (auto band = 0, i = 0; band < Bands::kNumBands; ++band)
     {
-        std::default_random_engine randomGenerator;
-        std::uniform_real_distribution<float> uniformDistribution(-1.0f, 1.0f);
-
-        auto uniformRandom = std::bind(uniformDistribution, randomGenerator);
-
         for (auto sample = 0; sample < mNumSamples; ++sample, ++i)
         {
-            auto value = uniformRandom();
+            auto value = uniformDistribution(randomGenerator);
 
             for (auto j = 0; j < mNumChannels; ++j)
             {
